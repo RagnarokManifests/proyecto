@@ -311,11 +311,13 @@
       usuarioRol: u.role || '',
       tipo: s.tipo,
       tipoNombre: TIPOS[s.tipo] || s.tipo,
+      datos: s.datos || {},
       estado: s.estado,
       mensaje: s.mensaje || '',
       creado: s.creado,
       atendidoPor: s.atendidoPor || '',
       atendido: s.atendido || null,
+      constanciaId: s.constanciaId || null,
       constanciaTitulo: c.titulo || '',
       constanciaFecha: c.fecha || '',
     };
@@ -341,7 +343,14 @@
     }
 
     if (r === '/api/registro' && metodo === 'POST') {
-      const resultado = agregarUsuario(db, cuerpo, 'Estudiante');
+      const rol = String(cuerpo.role || 'Estudiante').trim();
+      if (rol !== 'Estudiante' && rol !== 'Control de Estudio') {
+        return error('Tipo de cuenta no válido.', 400);
+      }
+      if (rol === 'Control de Estudio' && String(cuerpo.controlCode || '').trim() !== 'CONTROL-PFL-2026') {
+        return error('Código de autorización de Control de Estudio incorrecto.', 403);
+      }
+      const resultado = agregarUsuario(db, cuerpo, rol);
       if (resultado.response) return resultado.response;
       guardarDB(db);
       return jsonResponse({ ok: true });
@@ -480,34 +489,34 @@
         return error('Solo puedes solicitar tu propia constancia.', 403);
       }
       const constancia = constanciaParaUsuario(db, objetivo, tipo);
-      if (!constancia) {
-        return error(
-          `Todavía esa constancia no está disponible. Control de Estudio debe generar primero ` +
-          `la ${TIPOS[tipo]} de ${objetivo.fullName}.`,
-          404
-        );
-      }
+      const datosSolicitud = (cuerpo.datos && typeof cuerpo.datos === 'object') ? cuerpo.datos : {};
       const existente = db.solicitudes.find(
         (s) => Number(s.usuarioId) === Number(objetivo.id) &&
-          Number(s.constanciaId) === Number(constancia.id) &&
           s.tipo === tipo &&
           s.estado === 'pendiente'
       );
       if (existente) {
+        if (Object.keys(datosSolicitud).length) {
+          existente.datos = datosSolicitud;
+          existente.identificador = identificador;
+          guardarDB(db);
+        }
         return jsonResponse({
           ok: true,
           id: existente.id,
-          mensaje: 'Ya enviaste esta solicitud. Espera la respuesta de Control de Estudio.',
+          mensaje: 'Ya enviaste esta solicitud. Actualizamos los datos para Control de Estudio.',
         });
       }
       const nueva = {
         id: siguienteId(db.solicitudes),
         usuarioId: objetivo.id,
-        constanciaId: constancia.id,
+        constanciaId: constancia ? constancia.id : null,
         tipo: tipo,
         identificador: identificador,
+        datos: datosSolicitud,
         estado: 'pendiente',
         mensaje: '',
+        leido: false,
         creado: ahora(),
         atendidoPor: '',
         atendido: null,
@@ -517,7 +526,7 @@
       return jsonResponse({
         ok: true,
         id: nueva.id,
-        mensaje: 'Solicitud enviada a Control de Estudio. Espera la aceptación para ver tu constancia.',
+        mensaje: 'Datos enviados a Control de Estudio. Recibirás un mensaje automático cuando tu constancia esté lista.',
       }, 201);
     }
 
@@ -537,13 +546,23 @@
       if (!usuario) return error('Debes iniciar sesión.', 401);
       if (!esControl(usuario)) return error('Esta sección es solo para Control de Estudio.', 403);
       const pendientes = db.solicitudes.filter((s) => s.estado === 'pendiente');
+      let aceptadas = 0;
       pendientes.forEach((s) => {
+        if (!s.constanciaId) {
+          const obj = db.usuarios.find((u) => Number(u.id) === Number(s.usuarioId));
+          const c = obj ? constanciaParaUsuario(db, obj, s.tipo) : null;
+          if (c) s.constanciaId = c.id;
+        }
+        if (!s.constanciaId) return;
         s.estado = 'aprobada';
+        s.mensaje = `¡Tu ${TIPOS[s.tipo] || 'constancia'} está lista! Control de Estudio ya la generó y puedes verla o descargarla.`;
+        s.leido = false;
         s.atendidoPor = usuario.fullName;
         s.atendido = ahora();
+        aceptadas += 1;
       });
       guardarDB(db);
-      return jsonResponse({ ok: true, aceptadas: pendientes.length });
+      return jsonResponse({ ok: true, aceptadas });
     }
 
     const aceptar = r.match(/^\/api\/solicitudes\/(\d+)\/aceptar$/);
@@ -553,7 +572,17 @@
       const fila = db.solicitudes.find((s) => Number(s.id) === Number(aceptar[1]));
       if (!fila) return error('Solicitud no encontrada.', 404);
       if (fila.estado !== 'pendiente') return jsonResponse({ ok: true, estado: fila.estado });
+      if (!fila.constanciaId) {
+        const obj = db.usuarios.find((u) => Number(u.id) === Number(fila.usuarioId));
+        const c = obj ? constanciaParaUsuario(db, obj, fila.tipo) : null;
+        if (c) fila.constanciaId = c.id;
+      }
+      if (!fila.constanciaId) {
+        return error('Primero debes rellenar y generar esta constancia antes de aprobarla.', 400);
+      }
       fila.estado = 'aprobada';
+      fila.mensaje = `¡Tu ${TIPOS[fila.tipo] || 'constancia'} está lista! Control de Estudio ya la generó y puedes verla o descargarla.`;
+      fila.leido = false;
       fila.atendidoPor = usuario.fullName;
       fila.atendido = ahora();
       guardarDB(db);
@@ -585,8 +614,10 @@
           id: s.id,
           tipo: s.tipo,
           tipoNombre: TIPOS[s.tipo] || s.tipo,
+          datos: s.datos || {},
           estado: s.estado,
           mensaje: s.mensaje || '',
+          leido: Boolean(s.leido),
           creado: s.creado,
           atendidoPor: s.atendidoPor || '',
           atendido: s.atendido || null,
@@ -595,6 +626,19 @@
             : null,
         };
       }));
+    }
+
+    const marcarLeido = r.match(/^\/api\/mis-solicitudes\/(\d+)\/leido$/);
+    if (marcarLeido && metodo === 'POST') {
+      if (!usuario) return error('Debes iniciar sesión.', 401);
+      const fila = db.solicitudes.find(
+        (s) => Number(s.id) === Number(marcarLeido[1]) && Number(s.usuarioId) === Number(usuario.id)
+      );
+      if (fila) {
+        fila.leido = true;
+        guardarDB(db);
+      }
+      return jsonResponse({ ok: true });
     }
 
     if (r === '/api/constancias' && metodo === 'GET') {
@@ -637,8 +681,23 @@
         html: String(cuerpo.html || ''),
       };
       db.constancias.push(nueva);
+      let solicitudAprobada = false;
+      if (cuerpo.solicitudId != null) {
+        const sol = db.solicitudes.find(
+          (s) => Number(s.id) === Number(cuerpo.solicitudId) && s.estado === 'pendiente'
+        );
+        if (sol) {
+          sol.constanciaId = nueva.id;
+          sol.estado = 'aprobada';
+          sol.mensaje = `¡Tu ${TIPOS[sol.tipo] || 'constancia'} está lista! Control de Estudio ya la generó y puedes verla o descargarla.`;
+          sol.leido = false;
+          sol.atendidoPor = usuario.fullName;
+          sol.atendido = ahora();
+          solicitudAprobada = true;
+        }
+      }
       guardarDB(db);
-      return jsonResponse({ ok: true, id: nueva.id }, 201);
+      return jsonResponse({ ok: true, id: nueva.id, solicitudAprobada }, 201);
     }
 
     return error('Ruta no encontrada en el modo demostración.', 404);

@@ -444,8 +444,20 @@ for enlace in menu.select('a'):
 
 
     <div id="registerFormContainer" style="display:none;">
-      <div class="login-title">Registro de estudiante</div>
-      <div class="login-subtitle">Crea tu cuenta para solicitar constancias</div>
+      <div class="login-title">Registro de usuario</div>
+      <div class="login-subtitle">Crea tu cuenta como estudiante o personal de Control de Estudio</div>
+      <div class="campo">
+        <label for="regRole">Tipo de cuenta</label>
+        <select id="regRole">
+          <option value="Estudiante">Estudiante</option>
+          <option value="Control de Estudio">Control de Estudio</option>
+        </select>
+      </div>
+      <div class="campo" id="regControlCodeGroup" style="display:none;">
+        <label for="regControlCode">Código de autorización (Control de Estudio)</label>
+        <input type="password" id="regControlCode" placeholder="Ingresa el código institucional" autocomplete="off">
+        <small class="pwd-hint">Solo personal autorizado de Control de Estudio (código por defecto: CONTROL-PFL-2026).</small>
+      </div>
       <div class="campo">
         <label for="regFullName">Nombre y apellido</label>
         <input type="text" id="regFullName" autocomplete="name">

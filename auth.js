@@ -101,7 +101,21 @@
     document.getElementById('recPwdConfirm').type = tipo;
   });
 
+  const regRoleSelect = document.getElementById('regRole');
+  const regControlCodeGroup = document.getElementById('regControlCodeGroup');
+
+  if (regRoleSelect && regControlCodeGroup) {
+    regRoleSelect.addEventListener('change', () => {
+      regControlCodeGroup.style.display =
+        regRoleSelect.value === 'Control de Estudio' ? 'block' : 'none';
+    });
+  }
+
   document.getElementById('regSubmitBtn').addEventListener('click', async () => {
+    const rol = regRoleSelect ? regRoleSelect.value : 'Estudiante';
+    const codigoControl = document.getElementById('regControlCode')
+      ? document.getElementById('regControlCode').value.trim()
+      : '';
     const nombre = document.getElementById('regFullName').value.trim();
     const cedula = document.getElementById('regCedula').value.trim();
     const correo = document.getElementById('regEmail').value.trim();
@@ -112,6 +126,10 @@
 
     if (!nombre || !cedula || !correo || !telefono || !usuario || !clave || !clave2) {
       mostrarMensaje('Faltan datos por llenar.', 'error');
+      return;
+    }
+    if (rol === 'Control de Estudio' && !codigoControl) {
+      mostrarMensaje('Ingresa el código de autorización de Control de Estudio.', 'error');
       return;
     }
     if (clave.length < 6) {
@@ -145,11 +163,23 @@
           phone: telefono,
           username: usuario,
           password: clave,
+          role: rol,
+          controlCode: codigoControl,
         }),
       });
-      ['regFullName', 'regCedula', 'regEmail', 'regPhone', 'regUser', 'regPwd', 'regPwdConfirm']
-        .forEach((id) => { document.getElementById(id).value = ''; });
-      mostrarMensaje('Cuenta de estudiante creada. Ya puedes iniciar sesión.', 'ok');
+      ['regFullName', 'regCedula', 'regEmail', 'regPhone', 'regUser', 'regPwd', 'regPwdConfirm', 'regControlCode']
+        .forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
+      if (regRoleSelect) regRoleSelect.value = 'Estudiante';
+      if (regControlCodeGroup) regControlCodeGroup.style.display = 'none';
+      mostrarMensaje(
+        rol === 'Control de Estudio'
+          ? 'Cuenta de Control de Estudio creada. Ya puedes iniciar sesión para ver las constancias solicitadas.'
+          : 'Cuenta de estudiante creada. Ya puedes iniciar sesión.',
+        'ok'
+      );
       setTimeout(() => mostrar(formLogin), 1600);
     } catch (error) {
       mostrarMensaje(error.message, 'error');

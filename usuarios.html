@@ -102,6 +102,28 @@
     .doc-body p { text-indent: 40px; margin-bottom: 14px; }
     .doc-body ul { text-align: left; }
     .doc-signature { width: 260px; margin: 42px auto 0; border-top: 1px solid #000; padding-top: 8px; text-align: center; font-size: 0.9rem; line-height: 1.4; }
+
+    .dynamic-fields { background: #f8f9fb; border: 1px solid var(--borde); border-left: 4px solid var(--azul); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+    .dynamic-fields-title { font-size: 0.82rem; font-weight: 700; color: var(--azul); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 12px; }
+    .dynamic-fields-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .dynamic-fields-grid .form-group { margin-bottom: 0; }
+    .dynamic-fields-grid .full { grid-column: 1 / -1; }
+    @media (max-width: 600px) { .dynamic-fields-grid { grid-template-columns: 1fr; } }
+
+    .ready-banner { display: none; background: #e8f5e9; border: 1.5px solid #2e8b47; border-left: 6px solid #2e8b47; color: #155724; padding: 16px 20px; border-radius: 12px; margin-bottom: 22px; box-shadow: 0 8px 20px rgba(46, 139, 71, 0.14); justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .ready-banner.open { display: flex; }
+    .ready-banner-text strong { display: block; font-size: 1rem; margin-bottom: 3px; }
+    .ready-banner-text span { font-size: 0.88rem; }
+    .ready-banner-actions { display: flex; gap: 10px; align-items: center; }
+    .ready-banner-actions .dismiss-btn { background: transparent; border: 1px solid #2e8b47; color: #155724; padding: 7px 12px; border-radius: 7px; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+    .modal-actions { display: flex; gap: 8px; align-items: center; }
+    .modal-print-btn { background: var(--amarillo); color: var(--azul); border: none; padding: 7px 14px; border-radius: 7px; font-size: 0.84rem; font-weight: 700; cursor: pointer; width: auto !important; height: auto !important; }
+    @media print {
+      header, main, .modal-head { display: none !important; }
+      .modal { position: static; background: none; padding: 0; display: block !important; }
+      .modal-box { max-width: 100%; }
+      .doc-sheet { box-shadow: none; padding: 0; }
+    }
   </style>
 </head>
 <body>
@@ -132,13 +154,24 @@
     <div class="role-badge"><span id="userRole">Rol</span></div>
   </div>
 
+  <div class="ready-banner" id="readyBanner" role="alert">
+    <div class="ready-banner-text">
+      <strong id="readyBannerTitle">¡Tu constancia está lista!</strong>
+      <span id="readyBannerMsg"></span>
+    </div>
+    <div class="ready-banner-actions">
+      <button type="button" class="ghost-btn" id="readyBannerViewBtn">Ver constancia</button>
+      <button type="button" class="dismiss-btn" id="readyBannerCloseBtn">Entendido</button>
+    </div>
+  </div>
+
   <div class="user-grid">
     <section class="panel">
       <h3>Solicitar constancia</h3>
       <p class="hint">
-        Puedes buscar tu constancia con tu <strong>nombre de usuario</strong>,
-        tu <strong>nombre completo</strong> o tu <strong>cédula</strong>.
-        Si Control de Estudio todavía no la ha generado, el sistema te avisará.
+        Selecciona el tipo de constancia que necesitas, llena los datos requeridos
+        y envíalos a Control de Estudio. Cuando tu constancia esté lista, recibirás
+        un mensaje automáticamente.
       </p>
       <div class="form-group">
         <label for="requestIdentifier">Usuario, nombre completo o cédula</label>
@@ -155,7 +188,8 @@
           <option value="retiro">Constancia de Retiro</option>
         </select>
       </div>
-      <button class="primary-btn" id="requestBtn">Solicitar constancia</button>
+      <div class="dynamic-fields" id="requestFields"></div>
+      <button class="primary-btn" id="requestBtn">Enviar datos y solicitar constancia</button>
       <div class="notice" id="requestNotice"></div>
     </section>
 
@@ -233,7 +267,10 @@
   <div class="modal-box">
     <div class="modal-head">
       <div class="info" id="constanciaInfo"></div>
-      <button type="button" id="closeConstanciaModal" title="Cerrar">&times;</button>
+      <div class="modal-actions">
+        <button type="button" class="modal-print-btn" id="printConstanciaModalBtn">Imprimir / PDF</button>
+        <button type="button" id="closeConstanciaModal" title="Cerrar">&times;</button>
+      </div>
     </div>
     <div class="doc-sheet" id="constanciaSheet"></div>
   </div>

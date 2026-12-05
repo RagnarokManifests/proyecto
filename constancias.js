@@ -5,6 +5,7 @@
   let historial = [];
   let solicitudes = [];
   let ultimoPendientes = -1;
+  let activeSolicitudId = null;
 
   const certType = document.getElementById('certType');
   const studentNameInput = document.getElementById('studentName');
@@ -13,6 +14,14 @@
   const studentSection = document.getElementById('studentSection');
   const eduLevelInput = document.getElementById('eduLevel');
   const schoolYear = document.getElementById('schoolYear');
+
+  const repNameInput = document.getElementById('repName');
+  const repIdInput = document.getElementById('repId');
+  const assistDateInput = document.getElementById('assistDate');
+  const laborHoursInput = document.getElementById('laborHours');
+  const laborStartInput = document.getElementById('laborStart');
+  const laborEndInput = document.getElementById('laborEnd');
+  const withdrawReasonInput = document.getElementById('withdrawReason');
 
   const docTitle = document.getElementById('docTitle');
   const docBody = document.getElementById('docBody');
@@ -81,13 +90,21 @@
     return `<p>Constancia que se expide ${motivo}, en la ciudad de Caracas, a los <strong>${d.getDate()}</strong> días del mes de <strong>${meses[d.getMonth()]}</strong> del año <strong>${d.getFullYear()}</strong>.</p>`;
   }
 
+  function toggleExtraFields() {
+    const type = certType.value;
+    document.getElementById('extraAsistencia').classList.toggle('open', type === 'asistencia');
+    document.getElementById('extraLaborSocial').classList.toggle('open', type === 'labor_social');
+    document.getElementById('extraRetiro').classList.toggle('open', type === 'retiro');
+  }
+
   function updateDocumentPreview() {
-    const student = studentNameInput.value.trim() || '[Nombre del Estudiante]';
-    const idNum = studentIdInput.value.trim() || '[Cédula/ID]';
-    const grade = studentGrade.value;
-    const section = studentSection.value;
-    const eduLevel = eduLevelInput.value.trim() || '[Educación]';
-    const year = schoolYear.value.trim() || '[Año Escolar]';
+    toggleExtraFields();
+    const student = escaparHTML(studentNameInput.value.trim()) || '[Nombre del Estudiante]';
+    const idNum = escaparHTML(studentIdInput.value.trim()) || '[Cédula/ID]';
+    const grade = escaparHTML(studentGrade.value);
+    const section = escaparHTML(studentSection.value.trim()) || '[Sección]';
+    const eduLevel = escaparHTML(eduLevelInput.value.trim()) || '[Educación]';
+    const year = escaparHTML(schoolYear.value.trim()) || '[Año Escolar]';
     const type = certType.value;
     const suscribe = 'Quien suscribe, Profesora Glenda Josefina Hurtado, titular de la Cédula de Identidad N° V-6.220.989, Directora de la Unidad Educativa Nacional "Pedro Felipe Ledezma", por medio de la presente hace constar que';
 
@@ -110,12 +127,18 @@
         ${getClosingParagraph(false)}
       `;
     } else if (type === 'asistencia') {
+      const repNom = escaparHTML(repNameInput.value.trim()) || '[Nombre del Representante]';
+      const repCed = escaparHTML(repIdInput.value.trim()) || '[Cédula del Representante]';
+      const fechaAsist = escaparHTML(assistDateInput.value.trim()) || '[fecha]';
       docTitle.innerText = 'Constancia de Asistencia';
       docBody.innerHTML = `
-        <p>${suscribe} él o la ciudadano(a): <strong>[Nombre del Representante]</strong>, titular de la Cédula de Identidad N° <strong>[Cédula del Representante]</strong>, representante del estudiante: <strong>${student}</strong>, titular de la Cédula de Identidad N° <strong>${idNum}</strong>, cursante del <strong>${grade} Año</strong> Sección <strong>${section}</strong>, asistió el día de hoy <strong>[fecha]</strong> a la institución para atender asuntos relacionados con su representado.</p>
+        <p>${suscribe} él o la ciudadano(a): <strong>${repNom}</strong>, titular de la Cédula de Identidad N° <strong>${repCed}</strong>, representante del estudiante: <strong>${student}</strong>, titular de la Cédula de Identidad N° <strong>${idNum}</strong>, cursante del <strong>${grade} Año</strong> Sección <strong>${section}</strong>, asistió el día de hoy <strong>${fechaAsist}</strong> a la institución para atender asuntos relacionados con su representado.</p>
         ${getClosingParagraph(false)}
       `;
     } else if (type === 'labor_social') {
+      const horas = escaparHTML(laborHoursInput.value.trim()) || '[horas]';
+      const desde = escaparHTML(laborStartInput.value.trim()) || '[fecha inicio]';
+      const hasta = escaparHTML(laborEndInput.value.trim()) || '[fecha fin]';
       docTitle.innerText = 'Constancia de Cumplimiento de Labor Social';
       docBody.innerHTML = `
         <p>Hago constar que el (la) estudiante: <strong>${student}</strong>, portador(a) de la Cédula de Identidad N° <strong>${idNum}</strong>, cursante del <strong>5to Año de Educación Media General</strong> sin mención, Sección <strong>${section}</strong>, en el año escolar: <strong>${year}</strong>. Cumplió con el artículo 27 del R.G.L.O.E, en el cual señala: "Además de los requisitos legales establecidos para la obtención del título de bachiller o de técnico medio (en la nueva LOE: Media General y Media Técnica), se deberá exigir a cada alumno su participación en una actividad que beneficie al respectivo plantel o a la comunidad. El Ministerio de Educación, Cultura y Deportes (ahora Ministerio del Poder Popular para la Educación) impartirán las orientaciones necesarias para el cumplimiento de esta disposición." En ese sentido el/la estudiante cumplió con <strong>[horas]</strong> horas de labor social desde el <strong>[fecha inicio]</strong> hasta <strong>[fecha fin]</strong>.</p>
@@ -129,9 +152,10 @@
         </ul>
       `;
     } else if (type === 'retiro') {
+      const motivo = escaparHTML(withdrawReasonInput.value.trim()) || '[motivo de retiro]';
       docTitle.innerText = 'Constancia de Retiro';
       docBody.innerHTML = `
-        <p>${suscribe} él o la estudiante: <strong>${student}</strong>, titular de la Cédula de Identidad N° <strong>${idNum}</strong>, cursaba <strong>${grade} Año</strong> de Educación <strong>${eduLevel}</strong>, código 31059, en el año escolar: <strong>${year}</strong>; se retira motivado a <strong>[motivo de retiro]</strong> de esta institución.</p>
+        <p>${suscribe} él o la estudiante: <strong>${student}</strong>, titular de la Cédula de Identidad N° <strong>${idNum}</strong>, cursaba <strong>${grade} Año</strong> de Educación <strong>${eduLevel}</strong>, código 31059, en el año escolar: <strong>${year}</strong>; se retira motivado a <strong>${motivo}</strong> de esta institución.</p>
         ${getClosingParagraph(false)}
       `;
     }
@@ -144,45 +168,65 @@
   studentSection.addEventListener('input', updateDocumentPreview);
   eduLevelInput.addEventListener('input', updateDocumentPreview);
   schoolYear.addEventListener('input', updateDocumentPreview);
+  repNameInput.addEventListener('input', updateDocumentPreview);
+  repIdInput.addEventListener('input', updateDocumentPreview);
+  assistDateInput.addEventListener('input', updateDocumentPreview);
+  laborHoursInput.addEventListener('input', updateDocumentPreview);
+  laborStartInput.addEventListener('input', updateDocumentPreview);
+  laborEndInput.addEventListener('input', updateDocumentPreview);
+  withdrawReasonInput.addEventListener('input', updateDocumentPreview);
 
-  document.getElementById('printBtn').addEventListener('click', async () => {
+  function completarCamposExtraSiFaltan() {
     const type = certType.value;
-    let cancelled = false;
-
-    if (type === 'retiro') {
+    if (type === 'retiro' && !withdrawReasonInput.value.trim()) {
       const motivo = prompt('Ingrese el motivo de retiro:');
-      if (motivo === null) {
-        cancelled = true;
-      } else {
-        docBody.innerHTML = docBody.innerHTML.replace('[motivo de retiro]', motivo.trim() || '[motivo de retiro]');
-      }
+      if (motivo === null) return false;
+      withdrawReasonInput.value = motivo.trim();
     } else if (type === 'labor_social') {
-      const horas = prompt('Ingrese la cantidad de horas cumplidas:');
-      if (horas === null) {
-        cancelled = true;
-      } else {
-        const desde = prompt('Fecha de inicio (Desde):') || '[fecha inicio]';
-        const hasta = prompt('Fecha de fin (Hasta):') || '[fecha fin]';
-        docBody.innerHTML = docBody.innerHTML
-          .replace('[horas]', horas.trim() || '[horas]')
-          .replace('[fecha inicio]', desde.trim())
-          .replace('[fecha fin]', hasta.trim());
+      if (!laborHoursInput.value.trim()) {
+        const horas = prompt('Ingrese la cantidad de horas cumplidas:');
+        if (horas === null) return false;
+        laborHoursInput.value = horas.trim();
+      }
+      if (!laborStartInput.value.trim()) {
+        laborStartInput.value = (prompt('Fecha de inicio (Desde):') || '').trim();
+      }
+      if (!laborEndInput.value.trim()) {
+        laborEndInput.value = (prompt('Fecha de fin (Hasta):') || '').trim();
       }
     } else if (type === 'asistencia') {
-      const repNom = prompt('Nombre del representante:');
-      if (repNom === null) {
-        cancelled = true;
-      } else {
-        const repCed = prompt('Cédula del representante:') || '[Cédula del Representante]';
-        const fechaAsist = prompt('Fecha de asistencia (Ej: 24 de Abril de 2026):') || '[fecha]';
-        docBody.innerHTML = docBody.innerHTML
-          .replace('[Nombre del Representante]', repNom.trim() || '[Nombre del Representante]')
-          .replace('[Cédula del Representante]', repCed.trim())
-          .replace('[fecha]', fechaAsist.trim());
+      if (!repNameInput.value.trim()) {
+        const repNom = prompt('Nombre del representante:');
+        if (repNom === null) return false;
+        repNameInput.value = repNom.trim();
+      }
+      if (!repIdInput.value.trim()) {
+        repIdInput.value = (prompt('Cédula del representante:') || '').trim();
+      }
+      if (!assistDateInput.value.trim()) {
+        assistDateInput.value = (prompt('Fecha de asistencia (Ej: 24 de Abril de 2026):') || '').trim();
       }
     }
+    updateDocumentPreview();
+    return true;
+  }
 
-    if (cancelled) return;
+  document.getElementById('saveNotifyBtn').addEventListener('click', async () => {
+    if (!completarCamposExtraSiFaltan()) return;
+    try {
+      const res = await guardarImpresion();
+      alert(
+        res.solicitudAprobada
+          ? 'Constancia guardada y mensaje enviado automáticamente al estudiante.'
+          : 'Constancia guardada en el historial.'
+      );
+    } catch (error) {
+      alert(error.message);
+    }
+  });
+
+  document.getElementById('printBtn').addEventListener('click', async () => {
+    if (!completarCamposExtraSiFaltan()) return;
 
     try {
       await guardarImpresion();
@@ -202,8 +246,13 @@
     mostrarHistorial();
   }
 
+  function limpiarSolicitudActiva() {
+    activeSolicitudId = null;
+    document.getElementById('activeRequestBanner').classList.remove('open');
+  }
+
   async function guardarImpresion() {
-    await api('/api/constancias', {
+    const resultado = await api('/api/constancias', {
       method: 'POST',
       body: JSON.stringify({
         tipo: certType.value,
@@ -214,9 +263,14 @@
         anioEscolar: schoolYear.value.trim(),
         titulo: docTitle.innerText,
         html: docBody.innerHTML,
+        solicitudId: activeSolicitudId,
       }),
     });
-    await cargarHistorial();
+    if (resultado.solicitudAprobada) {
+      limpiarSolicitudActiva();
+    }
+    await Promise.all([cargarHistorial(), cargarSolicitudes(true)]);
+    return resultado;
   }
 
   function mostrarHistorial() {
@@ -308,11 +362,68 @@
     URL.revokeObjectURL(enlace.href);
   });
 
+  const ETIQUETAS_DATOS = {
+    nombreEstudiante: 'Estudiante',
+    cedulaEstudiante: 'Cédula',
+    anio: 'Año',
+    seccion: 'Sección',
+    nivel: 'Nivel',
+    anioEscolar: 'Año escolar',
+    representanteNombre: 'Representante',
+    representanteCedula: 'C.I. Representante',
+    fechaAsistencia: 'Fecha asistencia',
+    horas: 'Horas',
+    fechaInicio: 'Inicio',
+    fechaFin: 'Fin',
+    motivoRetiro: 'Motivo retiro',
+  };
+
+  function resumenDatosSolicitud(datos) {
+    if (!datos || typeof datos !== 'object') return '';
+    const partes = Object.entries(datos)
+      .filter(([, v]) => v != null && String(v).trim() !== '')
+      .map(([k, v]) => `<strong>${escaparHTML(ETIQUETAS_DATOS[k] || k)}:</strong> ${escaparHTML(v)}`);
+    if (!partes.length) return '';
+    return `<div class="request-data-box">${partes.join(' · ')}</div>`;
+  }
+
+  function rellenarDesdeSolicitud(id) {
+    const s = solicitudes.find((item) => String(item.id) === String(id));
+    if (!s) return;
+    const d = s.datos || {};
+
+    certType.value = s.tipo || 'estudio';
+    studentNameInput.value = d.nombreEstudiante || s.usuarioNombre || '';
+    studentIdInput.value = d.cedulaEstudiante || s.usuarioCedula || '';
+    if (d.anio) studentGrade.value = d.anio;
+    if (d.seccion) studentSection.value = d.seccion;
+    if (d.nivel) eduLevelInput.value = d.nivel;
+    if (d.anioEscolar) schoolYear.value = d.anioEscolar;
+
+    repNameInput.value = d.representanteNombre || '';
+    repIdInput.value = d.representanteCedula || '';
+    assistDateInput.value = d.fechaAsistencia || '';
+    laborHoursInput.value = d.horas || '';
+    laborStartInput.value = d.fechaInicio || '';
+    laborEndInput.value = d.fechaFin || '';
+    withdrawReasonInput.value = d.motivoRetiro || '';
+
+    activeSolicitudId = s.id;
+    document.getElementById('activeRequestTitle').innerText =
+      `Rellenando ${nombreTipo(s.tipo)} de ${s.usuarioNombre}`;
+    document.getElementById('activeRequestBanner').classList.add('open');
+
+    updateDocumentPreview();
+    cerrarModalSolicitudes();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function tarjetaSolicitud(s, enModal) {
     const acciones = s.estado === 'pendiente'
-      ? `<button type="button" class="accept-btn" data-action="aceptar" data-id="${s.id}">Aceptar</button>
+      ? `<button type="button" class="fill-btn" data-action="rellenar" data-id="${s.id}">Rellenar constancia</button>
+         ${s.constanciaId ? `<button type="button" class="accept-btn" data-action="aceptar" data-id="${s.id}">Aceptar</button>` : ''}
          ${enModal ? '' : `<button type="button" class="reject-btn" data-action="rechazar" data-id="${s.id}">Rechazar</button>`}`
-      : `<span class="state-label ${s.estado}">${s.estado === 'aprobada' ? 'Aceptada' : 'Rechazada'}${s.atendidoPor ? ' por ' + escaparHTML(s.atendidoPor) : ''}</span>`;
+      : `<span class="state-label ${s.estado}">${s.estado === 'aprobada' ? 'Lista / Enviada' : 'Rechazada'}${s.atendidoPor ? ' por ' + escaparHTML(s.atendidoPor) : ''}</span>`;
 
     return `<div class="request-card ${s.estado}">
       <div class="request-info">
@@ -321,6 +432,7 @@
         <div class="request-meta">${escaparHTML(s.tipoNombre)}</div>
         <div class="request-meta">C.I. ${escaparHTML(s.usuarioCedula || '—')} · Tel. ${escaparHTML(s.usuarioTelefono || '—')}</div>
         <div class="request-meta">Solicitada el ${formatearFecha(s.creado)}</div>
+        ${resumenDatosSolicitud(s.datos)}
         ${s.estado === 'rechazada' && s.mensaje ? `<div class="request-meta">Motivo: ${escaparHTML(s.mensaje)}</div>` : ''}
       </div>
       <div class="request-actions">${acciones}</div>
@@ -414,12 +526,16 @@
   function manejarAccionSolicitud(e) {
     const boton = e.target.closest('button[data-action]');
     if (!boton) return;
-    if (boton.dataset.action === 'aceptar') {
+    if (boton.dataset.action === 'rellenar') {
+      rellenarDesdeSolicitud(boton.dataset.id);
+    } else if (boton.dataset.action === 'aceptar') {
       aceptarSolicitud(boton.dataset.id);
     } else if (boton.dataset.action === 'rechazar') {
       rechazarSolicitud(boton.dataset.id);
     }
   }
+
+  document.getElementById('cancelActiveRequestBtn').addEventListener('click', limpiarSolicitudActiva);
 
   document.getElementById('requestsList').addEventListener('click', manejarAccionSolicitud);
   document.getElementById('requestModalList').addEventListener('click', manejarAccionSolicitud);

@@ -54,6 +54,17 @@
 
     .print-action-btn { width: 100%; background: var(--amarillo); color: var(--azul); padding: 14px; border: none; border-radius: 8px; font-size: 1rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: background-color 0.2s, transform 0.1s, box-shadow 0.2s; margin-top: 10px; }
     .print-action-btn:hover { background: #ffdb58; box-shadow: 0 6px 16px rgba(255, 199, 38, 0.3); transform: translateY(-1px); }
+    .notify-action-btn { width: 100%; background: #2e8b47; color: white; padding: 13px; border: none; border-radius: 8px; font-size: 0.96rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: background-color 0.2s, transform 0.1s; margin-top: 10px; }
+    .notify-action-btn:hover { background: #26753b; transform: translateY(-1px); }
+    .active-request-banner { display: none; background: #fff8e1; border: 1.5px solid var(--amarillo); border-left: 5px solid var(--azul); border-radius: 10px; padding: 12px 14px; margin: 12px 0 16px; font-size: 0.86rem; line-height: 1.45; }
+    .active-request-banner.open { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .active-request-banner strong { color: var(--azul); display: block; }
+    .active-request-banner button { background: transparent; border: 1px solid var(--azul); color: var(--azul); border-radius: 6px; padding: 5px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+    .extra-fields { display: none; border-top: 1px dashed var(--papel-borde); padding-top: 14px; margin-top: 6px; }
+    .extra-fields.open { display: block; }
+    .fill-btn { background: var(--azul); color: #fff; border: none; padding: 8px 14px; border-radius: 7px; font-weight: 700; cursor: pointer; font-size: 0.84rem; }
+    .fill-btn:hover { background: var(--azul-2); }
+    .request-data-box { margin-top: 6px; padding: 8px 10px; background: rgba(11,31,58,0.04); border-radius: 7px; font-size: 0.8rem; color: var(--tinta); line-height: 1.45; }
 
     .preview-container { display: flex; flex-direction: column; align-items: center; }
     .preview-header-label { font-size: 0.8rem; font-weight: 600; color: rgba(45, 42, 38, 0.5); margin-bottom: 8px; align-self: flex-start; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -174,6 +185,14 @@
   <div class="portal-grid">
     <div class="form-panel">
       <h3>Datos de la Constancia</h3>
+
+      <div class="active-request-banner" id="activeRequestBanner">
+        <div>
+          <strong id="activeRequestTitle">Atendiendo solicitud</strong>
+          <span id="activeRequestSub">Al guardar o imprimir, se enviará el aviso automático al estudiante.</span>
+        </div>
+        <button type="button" id="cancelActiveRequestBtn">Cancelar</button>
+      </div>
       
       <div class="form-group" style="margin-top: 15px;">
         <label for="certType">Tipo de Documento</label>
@@ -224,7 +243,47 @@
         <input type="text" id="schoolYear" value="2025-2026">
       </div>
 
-      <button class="print-action-btn" id="printBtn">
+      <div class="extra-fields" id="extraAsistencia">
+        <div class="form-group">
+          <label for="repName">Nombre del Representante</label>
+          <input type="text" id="repName" placeholder="Ej. Carlos Pérez">
+        </div>
+        <div class="form-group">
+          <label for="repId">Cédula del Representante</label>
+          <input type="text" id="repId" placeholder="Ej. V-12.345.678">
+        </div>
+        <div class="form-group">
+          <label for="assistDate">Fecha de Asistencia</label>
+          <input type="text" id="assistDate" placeholder="Ej. 24 de Abril de 2026">
+        </div>
+      </div>
+
+      <div class="extra-fields" id="extraLaborSocial">
+        <div class="form-group">
+          <label for="laborHours">Horas de Labor Social Cumplidas</label>
+          <input type="text" id="laborHours" placeholder="Ej. 60">
+        </div>
+        <div class="form-group">
+          <label for="laborStart">Fecha de Inicio</label>
+          <input type="text" id="laborStart" placeholder="Ej. 10/01/2026">
+        </div>
+        <div class="form-group">
+          <label for="laborEnd">Fecha de Fin</label>
+          <input type="text" id="laborEnd" placeholder="Ej. 20/03/2026">
+        </div>
+      </div>
+
+      <div class="extra-fields" id="extraRetiro">
+        <div class="form-group">
+          <label for="withdrawReason">Motivo de Retiro</label>
+          <input type="text" id="withdrawReason" placeholder="Ej. Cambio de residencia">
+        </div>
+      </div>
+
+      <button class="notify-action-btn" id="saveNotifyBtn" type="button">
+        Guardar constancia y notificar al estudiante
+      </button>
+      <button class="print-action-btn" id="printBtn" type="button">
         Imprimir o guardar en PDF
       </button>
     </div>

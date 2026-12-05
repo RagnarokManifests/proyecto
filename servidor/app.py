@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import secrets
@@ -16,7 +17,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE = Path(__file__).resolve().parent
 WEB = BASE / "web"
-if not WEB.exists():
+if not (WEB / "usuarios.html").exists():
     # En este proyecto los HTML viven en la carpeta principal.
     WEB = BASE.parent
 
@@ -26,6 +27,7 @@ ROL_CONTROL = "Control de Estudio"
 ROL_ESTUDIANTE = "Estudiante"
 ROL_DOCENTE = "Docente"
 ROLES = (ROL_ESTUDIANTE, ROL_DOCENTE, ROL_CONTROL)
+CONTROL_REGISTER_CODE = os.environ.get("CONTROL_REGISTER_CODE", "CONTROL-PFL-2026")
 
 TIPOS_CONSTANCIA = {
     "estudio": "Constancia de Estudio",
@@ -123,6 +125,7 @@ def crear_tablas():
             constancia_id INTEGER REFERENCES constancias(id),
             tipo          TEXT NOT NULL,
             identificador TEXT,
+            datos_json    TEXT NOT NULL DEFAULT '{}',
             estado        TEXT NOT NULL DEFAULT 'pendiente',
             mensaje       TEXT,
             creado        TEXT NOT NULL,
@@ -135,6 +138,7 @@ def crear_tablas():
     # Migración para bases de datos creadas con la versión anterior.
     asegurar_columna(conexion, "usuarios", "telefono", "TEXT NOT NULL DEFAULT ''")
     asegurar_columna(conexion, "usuarios", "cedula", "TEXT NOT NULL DEFAULT ''")
+    asegurar_columna(conexion, "solicitudes", "datos_json", "TEXT NOT NULL DEFAULT '{}'")
 
     if not conexion.execute("SELECT 1 FROM usuarios WHERE username = 'admin'").fetchone():
         clave = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(9)
@@ -344,6 +348,13 @@ def registro():
     clave = str(datos.get("password", ""))
     telefono = str(datos.get("phone", "")).strip()
     cedula = str(datos.get("cedula", "")).strip()
+    rol = str(datos.get("role", ROL_ESTUDIANTE)).strip() or ROL_ESTUDIANTE
+    codigo_control = str(datos.get("controlCode", "")).strip()
+
+    if rol not in (ROL_ESTUDIANTE, ROL_CONTROL):
+        return jsonify(error="Tipo de cuenta no válido."), 400
+    if rol == ROL_CONTROL and not secrets.compare_digest(codigo_control, CONTROL_REGISTER_CODE):
+        return jsonify(error="Código de autorización de Control de Estudio incorrecto."), 403
 
     if not nombre or not correo or not usuario or not clave or not telefono or not cedula:
         return jsonify(error="Faltan datos por llenar."), 400
@@ -371,7 +382,7 @@ def registro():
             "INSERT INTO usuarios (username, password_hash, nombre, correo, telefono, cedula, rol, creado)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (usuario, generate_password_hash(clave), nombre, correo,
-             telefono, cedula, ROL_ESTUDIANTE, ahora()),
+             telefono, cedula, rol, ahora()),
         )
         db().commit()
     except sqlite3.IntegrityError:
@@ -568,6 +579,53 @@ def actualizar_usuario(_usuario, usuario_id):
     return jsonify(ok=True, user=usuario_publico(fila))
 
 
+def parsear_datos_json(texto):
+    if not texto:
+        return {}
+    try:
+        valor = json.loads(texto)
+        return valor if isinstance(valor, dict) else {}
+    except Exception:
+        return {}
+
+
+def mensaje_constancia_lista(tipo):
+    nombre_tipo = TIPOS_CONSTANCIA.get(tipo, "constancia")
+    return f"¡Tu {nombre_tipo} está lista! Control de Estudio ya la generó y puedes verla o descargarla."
+
+
+def limpiar_datos_solicitud(datos):
+    if not isinstance(datos, dict):
+        return {}
+    campos = (
+        "nombreEstudiante", "cedulaEstudiante", "anio", "seccion",
+        "nivel", "anioEscolar", "representanteNombre", "representanteCedula",
+        "fechaAsistencia", "horas", "fechaInicio", "fechaFin", "motivoRetiro",
+    )
+    limpio = {}
+    for clave in campos:
+        valor = str(datos.get(clave) or "").strip()
+        if valor:
+            limpio[clave] = valor
+    return limpio
+
+
+def aprobar_solicitud_y_notificar(solicitud_id, usuario_id, tipo, nombre_control, constancia_id=None):
+    mensaje = mensaje_constancia_lista(tipo)
+    if constancia_id is not None:
+        db().execute(
+            "UPDATE solicitudes SET estado = 'aprobada', constancia_id = ?, mensaje = ?, atendido_por = ?, atendido = ?, leido = 0 WHERE id = ?",
+            (constancia_id, mensaje, nombre_control, ahora(), solicitud_id),
+        )
+    else:
+        db().execute(
+            "UPDATE solicitudes SET estado = 'aprobada', mensaje = ?, atendido_por = ?, atendido = ?, leido = 0 WHERE id = ?",
+            (mensaje, nombre_control, ahora(), solicitud_id),
+        )
+    db().commit()
+    notificar_aprobacion(usuario_id, tipo, solicitud_id)
+
+
 @app.post("/api/solicitudes")
 @requiere_sesion
 def crear_solicitud(usuario):
@@ -576,6 +634,7 @@ def crear_solicitud(usuario):
         datos.get("identificador") or datos.get("identifier") or usuario["username"]
     ).strip()
     tipo = normalizar_tipo(datos.get("tipo", "estudio"))
+    datos_constancia = limpiar_datos_solicitud(datos.get("datos"))
     if not identificador:
         return jsonify(error="Escribe tu usuario, nombre completo o cédula."), 400
     if tipo not in TIPOS_CONSTANCIA:
@@ -588,32 +647,36 @@ def crear_solicitud(usuario):
         return jsonify(error="Solo puedes solicitar tu propia constancia."), 403
 
     constancia = constancia_para_usuario(objetivo, tipo)
-    if constancia is None:
-        nombre_tipo = TIPOS_CONSTANCIA.get(tipo, "constancia")
-        return jsonify(error=(
-            f"Todavía esa constancia no está disponible. Control de Estudio debe generar primero "
-            f"la {nombre_tipo} de {objetivo['nombre']}."
-        )), 404
+    constancia_id = constancia["id"] if constancia is not None else None
 
     existente = db().execute(
-        "SELECT id FROM solicitudes WHERE usuario_id = ? AND constancia_id = ? AND tipo = ? AND estado = 'pendiente'",
-        (objetivo["id"], constancia["id"], tipo),
+        "SELECT id FROM solicitudes WHERE usuario_id = ? AND tipo = ? AND estado = 'pendiente'",
+        (objetivo["id"], tipo),
     ).fetchone()
     if existente is not None:
+        if datos_constancia:
+            db().execute(
+                "UPDATE solicitudes SET datos_json = ?, identificador = ? WHERE id = ?",
+                (json.dumps(datos_constancia, ensure_ascii=False), identificador, existente["id"]),
+            )
+            db().commit()
         return jsonify(
             ok=True, id=existente["id"],
-            mensaje="Ya enviaste esta solicitud. Espera la respuesta de Control de Estudio.",
+            mensaje="Ya enviaste esta solicitud. Actualizamos los datos para Control de Estudio.",
         )
 
     cursor = db().execute(
-        "INSERT INTO solicitudes (usuario_id, constancia_id, tipo, identificador, estado, creado)"
-        " VALUES (?, ?, ?, ?, 'pendiente', ?)",
-        (objetivo["id"], constancia["id"], tipo, identificador, ahora()),
+        "INSERT INTO solicitudes (usuario_id, constancia_id, tipo, identificador, datos_json, estado, creado)"
+        " VALUES (?, ?, ?, ?, ?, 'pendiente', ?)",
+        (
+            objetivo["id"], constancia_id, tipo, identificador,
+            json.dumps(datos_constancia, ensure_ascii=False), ahora(),
+        ),
     )
     db().commit()
     return jsonify(
         ok=True, id=cursor.lastrowid,
-        mensaje="Solicitud enviada a Control de Estudio. Espera la aceptación para ver tu constancia.",
+        mensaje="Datos enviados a Control de Estudio. Recibirás un mensaje automático cuando tu constancia esté lista.",
     ), 201
 
 
@@ -642,11 +705,13 @@ def listar_solicitudes(_usuario):
         "usuarioRol": f["usuario_rol"],
         "tipo": f["tipo"],
         "tipoNombre": TIPOS_CONSTANCIA.get(f["tipo"], f["tipo"]),
+        "datos": parsear_datos_json(f["datos_json"]),
         "estado": f["estado"],
         "mensaje": f["mensaje"],
         "creado": f["creado"],
         "atendidoPor": f["atendido_por"],
         "atendido": f["atendido"],
+        "constanciaId": f["constancia_id"],
         "constanciaTitulo": f["constancia_titulo"],
         "constanciaFecha": f["constancia_fecha"],
     } for f in filas])
@@ -660,12 +725,16 @@ def aceptar_solicitud(usuario, solicitud_id):
         return jsonify(error="Solicitud no encontrada."), 404
     if fila["estado"] != "pendiente":
         return jsonify(ok=True, estado=fila["estado"])
-    db().execute(
-        "UPDATE solicitudes SET estado = 'aprobada', atendido_por = ?, atendido = ? WHERE id = ?",
-        (usuario["nombre"], ahora(), solicitud_id),
-    )
-    db().commit()
-    notificar_aprobacion(fila["usuario_id"], fila["tipo"], solicitud_id)
+    constancia_id = fila["constancia_id"]
+    if constancia_id is None:
+        objetivo = db().execute("SELECT * FROM usuarios WHERE id = ?", (fila["usuario_id"],)).fetchone()
+        if objetivo is not None:
+            constancia = constancia_para_usuario(objetivo, fila["tipo"])
+            if constancia is not None:
+                constancia_id = constancia["id"]
+    if constancia_id is None:
+        return jsonify(error="Primero debes rellenar y generar esta constancia antes de aprobarla."), 400
+    aprobar_solicitud_y_notificar(solicitud_id, fila["usuario_id"], fila["tipo"], usuario["nombre"], constancia_id)
     return jsonify(ok=True)
 
 
@@ -673,17 +742,22 @@ def aceptar_solicitud(usuario, solicitud_id):
 @requiere_control
 def aceptar_todas(usuario):
     pendientes = db().execute(
-        "SELECT id, usuario_id, tipo FROM solicitudes WHERE estado = 'pendiente'"
+        "SELECT id, usuario_id, tipo, constancia_id FROM solicitudes WHERE estado = 'pendiente'"
     ).fetchall()
+    aceptadas = 0
     for fila in pendientes:
-        db().execute(
-            "UPDATE solicitudes SET estado = 'aprobada', atendido_por = ?, atendido = ? WHERE id = ?",
-            (usuario["nombre"], ahora(), fila["id"]),
-        )
-    db().commit()
-    for fila in pendientes:
-        notificar_aprobacion(fila["usuario_id"], fila["tipo"], fila["id"])
-    return jsonify(ok=True, aceptadas=len(pendientes))
+        constancia_id = fila["constancia_id"]
+        if constancia_id is None:
+            objetivo = db().execute("SELECT * FROM usuarios WHERE id = ?", (fila["usuario_id"],)).fetchone()
+            if objetivo is not None:
+                constancia = constancia_para_usuario(objetivo, fila["tipo"])
+                if constancia is not None:
+                    constancia_id = constancia["id"]
+        if constancia_id is None:
+            continue
+        aprobar_solicitud_y_notificar(fila["id"], fila["usuario_id"], fila["tipo"], usuario["nombre"], constancia_id)
+        aceptadas += 1
+    return jsonify(ok=True, aceptadas=aceptadas)
 
 
 @app.post("/api/solicitudes/<int:solicitud_id>/rechazar")
@@ -727,14 +801,27 @@ def mis_solicitudes(usuario):
             "id": f["id"],
             "tipo": f["tipo"],
             "tipoNombre": TIPOS_CONSTANCIA.get(f["tipo"], f["tipo"]),
+            "datos": parsear_datos_json(f["datos_json"]),
             "estado": f["estado"],
             "mensaje": f["mensaje"],
+            "leido": bool(f["leido"]),
             "creado": f["creado"],
             "atendidoPor": f["atendido_por"],
             "atendido": f["atendido"],
             "constancia": constancia,
         })
     return jsonify(respuesta)
+
+
+@app.post("/api/mis-solicitudes/<int:solicitud_id>/leido")
+@requiere_sesion
+def marcar_solicitud_leida(usuario, solicitud_id):
+    db().execute(
+        "UPDATE solicitudes SET leido = 1 WHERE id = ? AND usuario_id = ?",
+        (solicitud_id, usuario["id"]),
+    )
+    db().commit()
+    return jsonify(ok=True)
 
 
 @app.get("/api/constancias")
@@ -773,8 +860,23 @@ def guardar_constancia(usuario):
          campo("anio"), campo("seccion"), campo("anioEscolar"), usuario["nombre"], usuario["id"],
          campo("titulo"), str(d.get("html") or "")),
     )
+    constancia_id = cursor.lastrowid
     db().commit()
-    return jsonify(ok=True, id=cursor.lastrowid), 201
+
+    solicitud_aprobada = False
+    solicitud_id = d.get("solicitudId")
+    if solicitud_id is not None:
+        sol = db().execute(
+            "SELECT * FROM solicitudes WHERE id = ? AND estado = 'pendiente'",
+            (solicitud_id,),
+        ).fetchone()
+        if sol is not None:
+            aprobar_solicitud_y_notificar(
+                sol["id"], sol["usuario_id"], sol["tipo"], usuario["nombre"], constancia_id
+            )
+            solicitud_aprobada = True
+
+    return jsonify(ok=True, id=constancia_id, solicitudAprobada=solicitud_aprobada), 201
 
 
 @app.get("/")

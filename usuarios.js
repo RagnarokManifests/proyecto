@@ -5,8 +5,86 @@
   let esControl = false;
   let misSolicitudes = [];
   let usuarios = [];
+  let solicitudNotificadaId = null;
 
   const ROLES = ['Estudiante', 'Docente', 'Control de Estudio'];
+  const ANIOS = ['1er', '2do', '3er', '4to', '5to', '6to'];
+
+  const DEFINICION_CAMPOS = {
+    nombreEstudiante: { label: 'Nombre completo del estudiante', tipo: 'text', placeholder: 'Ej. María Fernanda Pérez', full: true },
+    cedulaEstudiante: { label: 'Cédula de identidad o escolar', tipo: 'text', placeholder: 'Ej. V-32.456.789' },
+    anio: { label: 'Año', tipo: 'select', opciones: ANIOS },
+    seccion: { label: 'Sección', tipo: 'text', placeholder: 'Ej. A, B, U...', defecto: 'A' },
+    nivel: { label: 'Nivel / Modalidad de educación', tipo: 'text', placeholder: 'Ej. Primaria, Media General...', defecto: 'Primaria' },
+    anioEscolar: { label: 'Año escolar', tipo: 'text', placeholder: 'Ej. 2025-2026', defecto: '2025-2026' },
+    representanteNombre: { label: 'Nombre completo del representante', tipo: 'text', placeholder: 'Ej. Carlos Pérez', full: true },
+    representanteCedula: { label: 'Cédula del representante', tipo: 'text', placeholder: 'Ej. V-12.345.678' },
+    fechaAsistencia: { label: 'Fecha de asistencia', tipo: 'text', placeholder: 'Ej. 24 de Abril de 2026' },
+    horas: { label: 'Horas de labor social cumplidas', tipo: 'text', placeholder: 'Ej. 60' },
+    fechaInicio: { label: 'Fecha de inicio', tipo: 'text', placeholder: 'Ej. 10/01/2026' },
+    fechaFin: { label: 'Fecha de fin', tipo: 'text', placeholder: 'Ej. 20/03/2026' },
+    motivoRetiro: { label: 'Motivo de retiro', tipo: 'text', placeholder: 'Ej. Cambio de residencia', full: true },
+  };
+
+  const CAMPOS_POR_TIPO = {
+    estudio: ['nombreEstudiante', 'cedulaEstudiante', 'anio', 'seccion', 'nivel', 'anioEscolar'],
+    inscripcion: ['nombreEstudiante', 'cedulaEstudiante', 'anio', 'seccion', 'nivel', 'anioEscolar'],
+    aceptacion: ['nombreEstudiante', 'cedulaEstudiante', 'anio', 'nivel', 'anioEscolar'],
+    asistencia: ['nombreEstudiante', 'cedulaEstudiante', 'anio', 'seccion', 'representanteNombre', 'representanteCedula', 'fechaAsistencia'],
+    labor_social: ['nombreEstudiante', 'cedulaEstudiante', 'seccion', 'anioEscolar', 'horas', 'fechaInicio', 'fechaFin'],
+    retiro: ['nombreEstudiante', 'cedulaEstudiante', 'anio', 'nivel', 'anioEscolar', 'motivoRetiro'],
+  };
+
+  function valorPorDefecto(clave) {
+    if (clave === 'nombreEstudiante' && usuarioActivo) return usuarioActivo.fullName || '';
+    if (clave === 'cedulaEstudiante' && usuarioActivo) return usuarioActivo.cedula || '';
+    return DEFINICION_CAMPOS[clave]?.defecto || '';
+  }
+
+  function renderCamposSolicitud() {
+    const tipo = document.getElementById('requestType').value;
+    const contenedor = document.getElementById('requestFields');
+    const campos = CAMPOS_POR_TIPO[tipo] || CAMPOS_POR_TIPO.estudio;
+
+    const previos = {};
+    contenedor.querySelectorAll('[data-campo]').forEach((el) => {
+      previos[el.dataset.campo] = el.value;
+    });
+
+    const htmlCampos = campos.map((clave) => {
+      const def = DEFINICION_CAMPOS[clave];
+      const valor = previos[clave] !== undefined && previos[clave] !== '' ? previos[clave] : valorPorDefecto(clave);
+      const id = `reqField_${clave}`;
+      const claseFull = def.full ? ' full' : '';
+      if (def.tipo === 'select') {
+        const opciones = def.opciones.map((op) =>
+          `<option value="${op}" ${valor === op ? 'selected' : ''}>${op} Año</option>`
+        ).join('');
+        return `<div class="form-group${claseFull}"><label for="${id}">${escaparHTML(def.label)}</label><select id="${id}" data-campo="${clave}">${opciones}</select></div>`;
+      }
+      return `<div class="form-group${claseFull}"><label for="${id}">${escaparHTML(def.label)}</label><input type="text" id="${id}" data-campo="${clave}" placeholder="${escaparHTML(def.placeholder || '')}" value="${escaparHTML(valor)}"></div>`;
+    }).join('');
+
+    contenedor.innerHTML = `
+      <div class="dynamic-fields-title">Datos necesarios para esta constancia</div>
+      <div class="dynamic-fields-grid">${htmlCampos}</div>
+    `;
+  }
+
+  function recopilarDatosSolicitud() {
+    const tipo = document.getElementById('requestType').value;
+    const campos = CAMPOS_POR_TIPO[tipo] || CAMPOS_POR_TIPO.estudio;
+    const datos = {};
+    for (const clave of campos) {
+      const el = document.querySelector(`#requestFields [data-campo="${clave}"]`);
+      const valor = el ? el.value.trim() : '';
+      if (!valor) {
+        return { error: `Completa el campo "${DEFINICION_CAMPOS[clave].label}".`, campo: el };
+      }
+      datos[clave] = valor;
+    }
+    return { datos };
+  }
 
   async function api(ruta, opciones = {}) {
     let respuesta;
@@ -65,6 +143,37 @@
     try {
       misSolicitudes = await api('/api/mis-solicitudes');
       renderMisSolicitudes();
+      mostrarAvisoConstanciaLista();
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  function mostrarAvisoConstanciaLista() {
+    const listaParaNotificar = misSolicitudes.find(
+      (s) => s.estado === 'aprobada' && s.constancia && !s.leido
+    );
+    const banner = document.getElementById('readyBanner');
+    if (!listaParaNotificar) {
+      banner.classList.remove('open');
+      solicitudNotificadaId = null;
+      return;
+    }
+    solicitudNotificadaId = listaParaNotificar.id;
+    document.getElementById('readyBannerTitle').innerText =
+      `¡Tu ${listaParaNotificar.tipoNombre} está lista!`;
+    document.getElementById('readyBannerMsg').innerText =
+      listaParaNotificar.mensaje || 'Control de Estudio ya generó tu constancia. Puedes verla o descargarla ahora.';
+    banner.classList.add('open');
+  }
+
+  async function marcarSolicitudLeida(id) {
+    if (!id) return;
+    try {
+      await api(`/api/mis-solicitudes/${id}/leido`, { method: 'POST' });
+      const item = misSolicitudes.find((s) => String(s.id) === String(id));
+      if (item) item.leido = true;
+      mostrarAvisoConstanciaLista();
     } catch (error) {
       console.error(error);
     }
@@ -85,6 +194,7 @@
         </div>
         <div class="meta">Solicitada: ${formatearFecha(s.creado)}</div>
         ${s.atendidoPor ? `<div class="meta">Atendida por: ${escaparHTML(s.atendidoPor)}</div>` : ''}
+        ${aprobada && s.mensaje ? `<div class="meta" style="color:#155724;font-weight:600;margin-top:4px;">${escaparHTML(s.mensaje)}</div>` : ''}
         ${s.estado === 'rechazada' && s.mensaje ? `<div class="meta">Motivo: ${escaparHTML(s.mensaje)}</div>` : ''}
         ${aprobada ? `<button type="button" class="primary-btn small" data-ver="${s.id}">Ver constancia</button>` : ''}
       </div>`;
@@ -124,8 +234,24 @@
 
   document.getElementById('myRequests').addEventListener('click', (e) => {
     const boton = e.target.closest('button[data-ver]');
-    if (boton) verConstancia(boton.dataset.ver);
+    if (boton) {
+      marcarSolicitudLeida(boton.dataset.ver);
+      verConstancia(boton.dataset.ver);
+    }
   });
+  document.getElementById('readyBannerViewBtn').addEventListener('click', () => {
+    if (!solicitudNotificadaId) return;
+    const id = solicitudNotificadaId;
+    marcarSolicitudLeida(id);
+    verConstancia(id);
+  });
+  document.getElementById('readyBannerCloseBtn').addEventListener('click', () => {
+    marcarSolicitudLeida(solicitudNotificadaId);
+  });
+  document.getElementById('printConstanciaModalBtn').addEventListener('click', () => {
+    window.print();
+  });
+  document.getElementById('requestType').addEventListener('change', renderCamposSolicitud);
   document.getElementById('closeConstanciaModal').addEventListener('click', cerrarConstancia);
   document.getElementById('constanciaModal').addEventListener('click', (e) => {
     if (e.target === document.getElementById('constanciaModal')) cerrarConstancia();
@@ -144,12 +270,19 @@
       return;
     }
 
+    const validacion = recopilarDatosSolicitud();
+    if (validacion.error) {
+      mostrarAviso(aviso, validacion.error, 'error');
+      if (validacion.campo) validacion.campo.focus();
+      return;
+    }
+
     try {
       const resultado = await api('/api/solicitudes', {
         method: 'POST',
-        body: JSON.stringify({ identificador: identificador, tipo: tipo }),
+        body: JSON.stringify({ identificador: identificador, tipo: tipo, datos: validacion.datos }),
       });
-      mostrarAviso(aviso, resultado.mensaje || 'Solicitud enviada a Control de Estudio.', 'ok');
+      mostrarAviso(aviso, resultado.mensaje || 'Datos enviados a Control de Estudio.', 'ok');
       await cargarMisSolicitudes();
     } catch (error) {
       mostrarAviso(aviso, error.message, 'error');
@@ -253,6 +386,7 @@
       document.getElementById('requestIdentifier').value = user.username;
       document.getElementById('linkConstancias').style.display = esControl ? 'inline-block' : 'none';
       document.getElementById('adminPanel').style.display = esControl ? 'block' : 'none';
+      renderCamposSolicitud();
 
       await cargarMisSolicitudes();
       if (esControl) await cargarUsuarios();
